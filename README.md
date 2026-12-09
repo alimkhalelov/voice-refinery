@@ -1,4 +1,4 @@
-# Voice Refinery
+# Tally
 
 **Live Demo:** https://alimkhalelov.github.io/voice-refinery/
 
