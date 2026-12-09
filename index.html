@@ -1,0 +1,2458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VOICE REFINERY</title>
+  <style>
+    /* Pure void black full-viewport container with zero chrome or scrollbars */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+    }
+
+    canvas#factory {
+      display: block;
+      background-color: #000000;
+      image-rendering: -moz-crisp-edges;
+      image-rendering: -webkit-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- Single pure-black pixel-art canvas: all sprites, audio waves, forms, and interactions live here -->
+  <canvas id="factory" aria-label="VOICE REFINERY autonomous pixel-art voice processing factory"></canvas>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONFIGURATION & MULTILINGUAL EUROPEAN ENTERPRISE SCRIPTS (EN / DE)
+      // =========================================================================
+      const MAX_PARTICLES = 175; // Strictly bounded particle pool (< 180)
+      const DOT_SIZE = 3;        // 3px x 3px quantized spectrogram dots
+      const DOT_PITCH = 4;       // 3px dot + 1px pure black spacing
+
+      const ORG_META = [
+        { id: 'hospital', tagEN: 'HOSPITAL', tagDE: 'KLINIK', accent: '#38BDF8', trim: '#EF4444' },
+        { id: 'bank',     tagEN: 'BANK',     tagDE: 'BANK',   accent: '#F59E0B', trim: '#FBBF24' },
+        { id: 'telecom',  tagEN: 'TELECOM',  tagDE: 'TELEKOM',accent: '#22C55E', trim: '#4ADE80' }
+      ];
+
+      // Realistic European Voice AI proof-of-work dialogues (EN & DE)
+      // key: 0 -> Row 1 [Consent], key: 1 -> Row 2 [Entity/Medication/Topic], key: 2 -> Row 3 [Slot]
+      const SCRIPTS = {
+        EN: {
+          hospital: [
+            {
+              confidence: 100,
+              labels: ['CONSENT', 'MEDICATION', 'SLOT'],
+              words: [
+                { text: 'HELLO', key: -1 },
+                { text: 'YES', key: 0, val: 'GRANTED' },
+                { text: 'REFILL', key: -1 },
+                { text: 'METFORMIN', key: 1, val: 'METFORMIN' },
+                { text: 'PLEASE', key: -1 },
+                { text: 'TUE 10:30', key: 2, val: 'TUE 10:30' },
+                { text: 'THANKS', key: -1 }
+              ]
+            },
+            {
+              confidence: 74, // Occasional amber low-confidence edge call for Human Reviewer repair
+              labels: ['CONSENT', 'MEDICATION', 'SLOT'],
+              words: [
+                { text: 'CLINIC', key: -1 },
+                { text: 'CONSENT', key: 0, val: 'GRANTED' },
+                { text: 'AMOXICIL?', key: 1, val: 'AMOXICIL?', repaired: 'AMOXICILLIN' },
+                { text: 'DOSAGE', key: -1 },
+                { text: 'THU 14:00', key: 2, val: 'THU 14:00' },
+                { text: 'CONFIRMED', key: -1 }
+              ]
+            }
+          ],
+          bank: [
+            {
+              confidence: 100,
+              labels: ['CONSENT', 'ENTITY', 'SLOT'],
+              words: [
+                { text: 'VERIFY', key: -1 },
+                { text: 'AGREED', key: 0, val: 'VERIFIED' },
+                { text: 'SEPA', key: -1 },
+                { text: 'CARD LOCK', key: 1, val: 'CARD LOCK' },
+                { text: 'NOW', key: -1 },
+                { text: 'IMMEDIATE', key: 2, val: 'IMMEDIATE' },
+                { text: 'DONE', key: -1 }
+              ]
+            },
+            {
+              confidence: 74,
+              labels: ['CONSENT', 'ENTITY', 'SLOT'],
+              words: [
+                { text: 'AUTH OK', key: 0, val: 'VERIFIED' },
+                { text: 'LIMIT', key: -1 },
+                { text: 'IBAN-48?', key: 1, val: 'IBAN-48?', repaired: 'IBAN-4890' },
+                { text: 'CHECK', key: -1 },
+                { text: 'FRI 09:00', key: 2, val: 'FRI 09:00' },
+                { text: 'END', key: -1 }
+              ]
+            }
+          ],
+          telecom: [
+            {
+              confidence: 100,
+              labels: ['CONSENT', 'SERVICE', 'SLOT'],
+              words: [
+                { text: 'LINE OK', key: -1 },
+                { text: 'OPT-IN', key: 0, val: 'OPT-IN' },
+                { text: 'ROUTER', key: -1 },
+                { text: 'FIBER 1G', key: 1, val: 'FIBER 1G' },
+                { text: 'TECH', key: -1 },
+                { text: 'WED 13:15', key: 2, val: 'WED 13:15' },
+                { text: 'BYE', key: -1 }
+              ]
+            },
+            {
+              confidence: 100,
+              labels: ['CONSENT', 'SERVICE', 'SLOT'],
+              words: [
+                { text: 'SUPPORT', key: -1 },
+                { text: 'YES OK', key: 0, val: 'OPT-IN' },
+                { text: 'MOBILE', key: -1 },
+                { text: 'ESIM SWAP', key: 1, val: 'ESIM SWAP' },
+                { text: 'TODAY', key: 2, val: 'TODAY 16H' },
+                { text: 'THANKS', key: -1 }
+              ]
+            }
+          ]
+        },
+        DE: {
+          hospital: [
+            {
+              confidence: 100,
+              labels: ['DSGVO', 'MEDIKAMENT', 'TERMIN'],
+              words: [
+                { text: 'HALLO', key: -1 },
+                { text: 'JA OK', key: 0, val: 'ERTEILT' },
+                { text: 'REZEPT', key: -1 },
+                { text: 'METFORMIN', key: 1, val: 'METFORMIN' },
+                { text: 'BITTE', key: -1 },
+                { text: 'DI 10:30', key: 2, val: 'DI 10:30' },
+                { text: 'DANKE', key: -1 }
+              ]
+            },
+            {
+              confidence: 74,
+              labels: ['DSGVO', 'MEDIKAMENT', 'TERMIN'],
+              words: [
+                { text: 'PRAXIS', key: -1 },
+                { text: 'STIMMT', key: 0, val: 'ERTEILT' },
+                { text: 'RAMIPRI?', key: 1, val: 'RAMIPRI?', repaired: 'RAMIPRIL' },
+                { text: 'DOSIS', key: -1 },
+                { text: 'DO 14:00', key: 2, val: 'DO 14:00' },
+                { text: 'SUPER', key: -1 }
+              ]
+            }
+          ],
+          bank: [
+            {
+              confidence: 100,
+              labels: ['DSGVO', 'ANLIEGEN', 'TERMIN'],
+              words: [
+                { text: 'KONTO', key: -1 },
+                { text: 'JA KLAR', key: 0, val: 'GEPRÜFT' },
+                { text: 'KARTE', key: -1 },
+                { text: 'SPERRUNG', key: 1, val: 'SPERRUNG' },
+                { text: 'SOFORT', key: 2, val: 'SOFORT' },
+                { text: 'DANKE', key: -1 }
+              ]
+            },
+            {
+              confidence: 74,
+              labels: ['DSGVO', 'ANLIEGEN', 'TERMIN'],
+              words: [
+                { text: 'FREIGABE', key: 0, val: 'GEPRÜFT' },
+                { text: 'ÜBERW.', key: -1 },
+                { text: 'IBAN-48?', key: 1, val: 'IBAN-48?', repaired: 'IBAN-4890' },
+                { text: 'PRÜFEN', key: -1 },
+                { text: 'FR 09:00', key: 2, val: 'FR 09:00' },
+                { text: 'ENDE', key: -1 }
+              ]
+            }
+          ],
+          telecom: [
+            {
+              confidence: 100,
+              labels: ['DSGVO', 'TARIF', 'TERMIN'],
+              words: [
+                { text: 'SERVUS', key: -1 },
+                { text: 'EINVERST', key: 0, val: 'AKTIV' },
+                { text: 'LEITUNG', key: -1 },
+                { text: 'GLASFASER', key: 1, val: 'GLASFASER' },
+                { text: 'TECHNIK', key: -1 },
+                { text: 'MI 13:15', key: 2, val: 'MI 13:15' },
+                { text: 'TSCHÜSS', key: -1 }
+              ]
+            },
+            {
+              confidence: 100,
+              labels: ['DSGVO', 'TARIF', 'TERMIN'],
+              words: [
+                { text: 'MOBIL', key: -1 },
+                { text: 'JA BITTE', key: 0, val: 'AKTIV' },
+                { text: 'WECHSEL', key: -1 },
+                { text: 'ESIM NEU', key: 1, val: 'ESIM NEU' },
+                { text: 'HEUTE 16H', key: 2, val: 'HEUTE 16H' },
+                { text: 'DANKE', key: -1 }
+              ]
+            }
+          ]
+        }
+      };
+
+      // =========================================================================
+      // 2. WARM, SOFT-ENVELOPED WEB AUDIO API SYNTHESIZER (NON-GRATING SPEECH)
+      // =========================================================================
+      class WarmVoiceAudio {
+        constructor() {
+          this.ctx = null;
+          this.unlocked = false;
+          this.muted = false;
+          this.masterGain = null;
+          this.voiceBus = null;
+          this.sfxBus = null;
+          this.noiseBuffer = null;
+          this.lastSyllableTime = 0;
+          this.lastSawTime = 0;
+        }
+
+        // Safely initialize or resume AudioContext upon any click/tap/key interaction
+        unlock() {
+          try {
+            if (!this.ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (!AudioCtx) return;
+              this.ctx = new AudioCtx();
+
+              // DynamicsCompressorNode keeps rapid multi-lane voice chatter loud, warm, and smooth
+              const compressor = this.ctx.createDynamicsCompressor();
+              compressor.threshold.value = -16;
+              compressor.knee.value = 18;
+              compressor.ratio.value = 4.5;
+              compressor.attack.value = 0.008;
+              compressor.release.value = 0.14;
+
+              this.masterGain = this.ctx.createGain();
+              this.masterGain.gain.value = this.muted ? 0 : 0.92;
+
+              // Warm Vocal Chain: Soft 550Hz formant peaking EQ -> 1250Hz low-pass -> gain ~0.48
+              const formantPeak = this.ctx.createBiquadFilter();
+              formantPeak.type = 'peaking';
+              formantPeak.frequency.value = 550;
+              formantPeak.Q.value = 1.25;
+              formantPeak.gain.value = 4.2;
+
+              const warmLowPass = this.ctx.createBiquadFilter();
+              warmLowPass.type = 'lowpass';
+              warmLowPass.frequency.value = 1250;
+              warmLowPass.Q.value = 0.7;
+
+              this.voiceBus = this.ctx.createGain();
+              this.voiceBus.gain.value = 0.48;
+
+              this.voiceBus.connect(formantPeak);
+              formantPeak.connect(warmLowPass);
+              warmLowPass.connect(compressor);
+
+              // Gentle SFX Bus
+              this.sfxBus = this.ctx.createGain();
+              this.sfxBus.gain.value = 0.36;
+              this.sfxBus.connect(compressor);
+
+              compressor.connect(this.masterGain);
+              this.masterGain.connect(this.ctx.destination);
+
+              // Pre-build a short soft filtered noise buffer for gentle blade rustle/shred
+              const sampleRate = this.ctx.sampleRate;
+              const len = Math.floor(sampleRate * 0.25);
+              this.noiseBuffer = this.ctx.createBuffer(1, len, sampleRate);
+              const data = this.noiseBuffer.getChannelData(0);
+              let lastOut = 0;
+              for (let i = 0; i < len; i++) {
+                const white = Math.random() * 2 - 1;
+                lastOut = (lastOut + 0.08 * white) / 1.08;
+                data[i] = lastOut * 2.2;
+              }
+            }
+
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume();
+            }
+            this.unlocked = true;
+          } catch (err) {
+            // Silently fail if audio hardware is restricted
+          }
+        }
+
+        toggleMute() {
+          this.muted = !this.muted;
+          if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.92, this.ctx.currentTime, 0.02);
+          }
+          return this.muted;
+        }
+
+        // Warm rapid accelerated syllable (~9-11 syllables/sec) using ONLY sine + soft triangle
+        playSyllable(laneIdx, isAgent, emphasis) {
+          if (!this.unlocked || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          if (now - this.lastSyllableTime < 0.045) return; // Prevent overlap congestion across 3 lanes
+          this.lastSyllableTime = now;
+
+          try {
+            // Comfortable warm vocal range: 155Hz - 285Hz modulated smoothly per lane & turn
+            const laneBase = [174, 212, 192][laneIdx % 3];
+            const turnOffset = isAgent ? 34 : -8;
+            const melodicContour = (Math.random() - 0.5) * 32;
+            const f0 = Math.max(155, Math.min(285, laneBase + turnOffset + melodicContour));
+            const dur = 0.072 + Math.random() * 0.026;
+
+            const oscMain = this.ctx.createOscillator();
+            const oscWarm = this.ctx.createOscillator();
+            const env = this.ctx.createGain();
+            const subGain = this.ctx.createGain();
+
+            oscMain.type = 'sine';
+            oscWarm.type = 'triangle';
+            subGain.gain.value = 0.34;
+
+            // Gentle pitch glide mimics natural vowel articulation without shrillness
+            oscMain.frequency.setValueAtTime(f0 * 0.96, now);
+            oscMain.frequency.exponentialRampToValueAtTime(f0 * (emphasis ? 1.11 : 1.04), now + dur * 0.45);
+            oscMain.frequency.exponentialRampToValueAtTime(f0 * 0.92, now + dur);
+
+            oscWarm.frequency.setValueAtTime(f0 * 1.48, now);
+            oscWarm.frequency.exponentialRampToValueAtTime(f0 * 1.56, now + dur * 0.5);
+            oscWarm.frequency.exponentialRampToValueAtTime(f0 * 1.42, now + dur);
+
+            // Soft rounded envelope (zero click or harsh attack)
+            const peak = emphasis ? 0.34 : 0.25;
+            env.gain.setValueAtTime(0.001, now);
+            env.gain.linearRampToValueAtTime(peak, now + 0.014);
+            env.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+            oscMain.connect(env);
+            oscWarm.connect(subGain);
+            subGain.connect(env);
+            env.connect(this.voiceBus);
+
+            oscMain.start(now);
+            oscWarm.start(now);
+            oscMain.stop(now + dur + 0.01);
+            oscWarm.stop(now + dur + 0.01);
+          } catch (e) {}
+        }
+
+        // Soft classic dual-tone ring pulse for the tilted green handset
+        playPhoneRing() {
+          if (!this.unlocked || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          try {
+            [0, 0.16].forEach((offset) => {
+              const osc = this.ctx.createOscillator();
+              const env = this.ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(440, now + offset);
+              osc.frequency.setValueAtTime(523.25, now + offset + 0.055);
+
+              env.gain.setValueAtTime(0.001, now + offset);
+              env.gain.linearRampToValueAtTime(0.16, now + offset + 0.015);
+              env.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+
+              osc.connect(env);
+              env.connect(this.sfxBus);
+              osc.start(now + offset);
+              osc.stop(now + offset + 0.13);
+            });
+          } catch (e) {}
+        }
+
+        // Soft muffled pneumatic thump for Piston slam
+        playPistonThump() {
+          if (!this.unlocked || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          try {
+            const osc = this.ctx.createOscillator();
+            const env = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(128, now);
+            osc.frequency.exponentialRampToValueAtTime(46, now + 0.09);
+
+            env.gain.setValueAtTime(0.001, now);
+            env.gain.linearRampToValueAtTime(0.32, now + 0.008);
+            env.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
+
+            osc.connect(env);
+            env.connect(this.sfxBus);
+            osc.start(now);
+            osc.stop(now + 0.115);
+          } catch (e) {}
+        }
+
+        // Tactile warm pixel-shred crunch when text smashes into the 3 large saw blades
+        playWordShred() {
+          if (!this.unlocked || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          if (now - this.lastSawTime < 0.06) return;
+          this.lastSawTime = now;
+          try {
+            if (this.noiseBuffer) {
+              const src = this.ctx.createBufferSource();
+              src.buffer = this.noiseBuffer;
+              const bp = this.ctx.createBiquadFilter();
+              bp.type = 'bandpass';
+              bp.frequency.value = 780 + Math.random() * 220;
+              bp.Q.value = 1.4;
+              const env = this.ctx.createGain();
+              env.gain.setValueAtTime(0.001, now);
+              env.gain.linearRampToValueAtTime(0.11, now + 0.01);
+              env.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+              src.connect(bp);
+              bp.connect(env);
+              env.connect(this.sfxBus);
+              src.start(now);
+              src.stop(now + 0.12);
+            }
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(68, now + 0.07);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.13, now + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+            osc.connect(g);
+            g.connect(this.sfxBus);
+            osc.start(now);
+            osc.stop(now + 0.08);
+          } catch (e) {}
+        }
+
+        // Clean warm triad chime (C5-E5-G5) for % lock-in or Human APPROVED
+        playTriadChime(fullTriad = false) {
+          if (!this.unlocked || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          const notes = fullTriad ? [523.25, 659.25, 783.99] : [523.25, 659.25];
+          try {
+            notes.forEach((freq, idx) => {
+              const t = now + idx * 0.055;
+              const osc = this.ctx.createOscillator();
+              const env = this.ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(freq, t);
+
+              env.gain.setValueAtTime(0.001, t);
+              env.gain.linearRampToValueAtTime(0.16, t + 0.012);
+              env.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+              osc.connect(env);
+              env.connect(this.sfxBus);
+              osc.start(t);
+              osc.stop(t + 0.26);
+            });
+          } catch (e) {}
+        }
+      }
+
+      // =========================================================================
+      // 3. CHUNKY 8-BIT PIXEL ART SPRITE MATRICES & CRISP BITMAP FONT RENDERER
+      // =========================================================================
+
+      // Razor-sharp 5x7 pixel bitmap font (zero browser anti-aliasing blur!)
+      const FONT_5X7 = {
+        ' ': ['00000','00000','00000','00000','00000','00000','00000'],
+        'A': ['01110','10001','10001','11111','10001','10001','10001'],
+        'B': ['11110','10001','10001','11110','10001','10001','11110'],
+        'C': ['01111','10000','10000','10000','10000','10000','01111'],
+        'D': ['11110','10001','10001','10001','10001','10001','11110'],
+        'E': ['11111','10000','10000','11110','10000','10000','11111'],
+        'F': ['11111','10000','10000','11110','10000','10000','10000'],
+        'G': ['01111','10000','10000','10111','10001','10001','01110'],
+        'H': ['10001','10001','10001','11111','10001','10001','10001'],
+        'I': ['01110','00100','00100','00100','00100','00100','01110'],
+        'J': ['00111','00010','00010','00010','10010','10010','01100'],
+        'K': ['10001','10010','10100','11000','10100','10010','10001'],
+        'L': ['10000','10000','10000','10000','10000','10000','11111'],
+        'M': ['10001','11011','10101','10101','10001','10001','10001'],
+        'N': ['10001','11001','10101','10011','10001','10001','10001'],
+        'O': ['01110','10001','10001','10001','10001','10001','01110'],
+        'P': ['11110','10001','10001','11110','10000','10000','10000'],
+        'Q': ['01110','10001','10001','10001','10101','10010','01101'],
+        'R': ['11110','10001','10001','11110','10100','10010','10001'],
+        'S': ['01111','10000','10000','01110','00001','00001','11110'],
+        'T': ['11111','00100','00100','00100','00100','00100','00100'],
+        'U': ['10001','10001','10001','10001','10001','10001','01110'],
+        'V': ['10001','10001','10001','10001','10001','01010','00100'],
+        'W': ['10001','10001','10001','10101','10101','11011','10001'],
+        'X': ['10001','10001','01010','00100','01010','10001','10001'],
+        'Y': ['10001','10001','01010','00100','00100','00100','00100'],
+        'Z': ['11111','00001','00010','00100','01000','10000','11111'],
+        'Ä': ['10001','00000','01110','10001','11111','10001','10001'],
+        'Ö': ['10001','00000','01110','10001','10001','10001','01110'],
+        'Ü': ['10001','00000','10001','10001','10001','10001','01110'],
+        '0': ['01110','10011','10101','10101','11001','10001','01110'],
+        '1': ['00100','01100','00100','00100','00100','00100','01110'],
+        '2': ['01110','10001','00001','00110','01000','10000','11111'],
+        '3': ['11110','00001','00001','01110','00001','00001','11110'],
+        '4': ['00010','00110','01010','10010','11111','00010','00010'],
+        '5': ['11111','10000','11110','00001','00001','10001','01110'],
+        '6': ['01110','10000','11110','10001','10001','10001','01110'],
+        '7': ['11111','00001','00010','00100','01000','01000','01000'],
+        '8': ['01110','10001','10001','01110','10001','10001','01110'],
+        '9': ['01110','10001','10001','01111','00001','00001','01110'],
+        '.': ['00000','00000','00000','00000','00000','01100','01100'],
+        ',': ['00000','00000','00000','00000','00100','00100','01000'],
+        ':': ['00000','00100','00100','00000','00100','00100','00000'],
+        '?': ['01110','10001','00001','00110','00100','00000','00100'],
+        '!': ['00100','00100','00100','00100','00100','00000','00100'],
+        '%': ['11001','11010','00100','00100','01011','10011','00000'],
+        '+': ['00000','00100','00100','11111','00100','00100','00000'],
+        '-': ['00000','00000','00000','11111','00000','00000','00000'],
+        '/': ['00001','00010','00010','00100','01000','01000','10000'],
+        '>': ['10000','01000','00100','00010','00100','01000','10000'],
+        '<': ['00001','00010','00100','01000','00100','00010','00001'],
+        '[': ['01110','01000','01000','01000','01000','01000','01110'],
+        ']': ['01110','00010','00010','00010','00010','00010','01110'],
+        '·': ['00000','00000','00100','00100','00000','00000','00000'],
+        '✓': ['00000','00001','00010','10100','01000','00000','00000']
+      };
+
+      function normalizePixelText(str) {
+        return String(str).replace(/ß/g, 'SS').toUpperCase();
+      }
+
+      function measurePixelText(str, scale = 1) {
+        const txt = normalizePixelText(str);
+        if (!txt.length) return 0;
+        return (txt.length * 6 - 1) * scale;
+      }
+
+      function drawPixelText(ctx, str, x, y, color, scale = 1, align = 'left', baseline = 'top') {
+        const txt = normalizePixelText(str);
+        if (!txt.length) return;
+        const w = (txt.length * 6 - 1) * scale;
+        const h = 7 * scale;
+
+        let ox = Math.round(x);
+        let oy = Math.round(y);
+        if (align === 'center') ox = Math.round(x - w / 2);
+        else if (align === 'right') ox = Math.round(x - w);
+        if (baseline === 'middle') oy = Math.round(y - h / 2);
+        else if (baseline === 'bottom') oy = Math.round(y - h);
+
+        ctx.fillStyle = color;
+        for (let i = 0; i < txt.length; i++) {
+          const glyph = FONT_5X7[txt[i]] || FONT_5X7[' '];
+          const gx = ox + i * 6 * scale;
+          for (let r = 0; r < 7; r++) {
+            const row = glyph[r];
+            for (let c = 0; c < 5; c++) {
+              if (row[c] === '1') {
+                ctx.fillRect(gx + c * scale, oy + r * scale, scale, scale);
+              }
+            }
+          }
+        }
+      }
+
+      // Tilted (~40 deg) classic bright green telephone handset sprite (13x13 grid @ 2px = 26x26)
+      const PHONE_SPRITE = [
+        '....HHHHH....',
+        '...HGGGGGD...',
+        '..HGGDDGGGD..',
+        '..HGDDDDGGD..',
+        '...DDDDGGG...',
+        '......GGGD...',
+        '.......GGGD..',
+        '.......GGGD..',
+        '......HGGGD..',
+        '.....HGGGGGD.',
+        '....HGGDDGGD.',
+        '....HGDDDDGD.',
+        '.....DDDDDD..'
+      ];
+      const PHONE_PAL = {
+        H: '#86EFAC', // bright specular rim
+        G: '#22C55E', // vivid classic phone green
+        D: '#15803D'  // rich dark green shadow
+      };
+
+      // Procedural pixel walker silhouettes (idle + 2 walking leg frames, 10x15 @ 2px = 20x30)
+      const WALKER_HEADS = [
+        [
+          '...HHHH...',
+          '..HHHHHH..',
+          '..HSSSSS..',
+          '..SSEESE..',
+          '..SSSSSS..',
+          '...SSSS...'
+        ],
+        [
+          '..HHHHHH..',
+          '.HHHHHHHH.',
+          '..HSSSSS..',
+          '..SGGSGG..',
+          '..SSSSSS..',
+          '...SSSS...'
+        ],
+        [
+          '..AAAAAA..',
+          '.AHHHHHHA.',
+          '.ASSSSSSA.',
+          '..SSEESE..',
+          '..SSSSSS..',
+          '...SSSS...'
+        ]
+      ];
+
+      const WALKER_TORSOS = [
+        [
+          '..CCCCCC..',
+          '.CCWWWWCC.',
+          '.CCWWWWCC.',
+          '.CCWWWWCC.',
+          '..CCCCCC..'
+        ],
+        [
+          '..CCCCCC..',
+          '.CCWAWWCC.',
+          '.CCCAACCC.',
+          '.CCCCCCCC.',
+          '..CCCCCC..'
+        ],
+        [
+          '..CCCCCC..',
+          '.CCAAAACC.',
+          '.CCCCCCCC.',
+          '.CCWWWWCC.',
+          '..CCCCCC..'
+        ]
+      ];
+
+      const WALKER_LEGS = [
+        [
+          '..PP..PP..',
+          '..PP..PP..',
+          '..PP..PP..',
+          '..DD..DD..'
+        ],
+        [
+          '..PP..PP..',
+          '.PP....PP.',
+          '.PP....PP.',
+          'DD......DD'
+        ],
+        [
+          '...PPPP...',
+          '...PP.PP..',
+          '..PP..PP..',
+          '..DD..DD..'
+        ]
+      ];
+
+      const SKIN_TONES = ['#FDBA74', '#FED7AA', '#FDE68A', '#E0AC69', '#C68642', '#9A6338'];
+      const HAIR_COLORS = ['#1E293B', '#78350F', '#B45309', '#451A03', '#64748B', '#D97706', '#312E81'];
+      const PANTS_COLORS = ['#1E293B', '#334155', '#0F172A', '#3F3F46', '#1E3A5F'];
+      const ORG_OUTFITS = [
+        [
+          { C: '#0EA5E9', W: '#E0F2FE', A: '#EF4444' },
+          { C: '#14B8A6', W: '#CCFBF1', A: '#38BDF8' },
+          { C: '#6366F1', W: '#E0E7FF', A: '#F59E0B' },
+          { C: '#EC4899', W: '#FCE7F3', A: '#38BDF8' },
+          { C: '#0284C7', W: '#F8FAFC', A: '#22C55E' }
+        ],
+        [
+          { C: '#1E3A8A', W: '#F8FAFC', A: '#F59E0B' },
+          { C: '#334155', W: '#F1F5F9', A: '#EF4444' },
+          { C: '#3B0764', W: '#FAF5FF', A: '#FBBF24' },
+          { C: '#064E3B', W: '#ECFDF5', A: '#F59E0B' },
+          { C: '#1E293B', W: '#E2E8F0', A: '#38BDF8' }
+        ],
+        [
+          { C: '#0F766E', W: '#CCFBF1', A: '#38BDF8' },
+          { C: '#7C2D12', W: '#FFEDD5', A: '#22C55E' },
+          { C: '#4338CA', W: '#E0E7FF', A: '#4ADE80' },
+          { C: '#0369A1', W: '#E0F2FE', A: '#FDE047' },
+          { C: '#B45309', W: '#FEF3C7', A: '#38BDF8' }
+        ]
+      ];
+
+      function buildRandomPerson(laneIdx, seqSeed) {
+        const outfitPool = ORG_OUTFITS[laneIdx % 3];
+        const outfit = outfitPool[(seqSeed + Math.floor(Math.random() * outfitPool.length)) % outfitPool.length];
+        return {
+          headIdx: Math.floor(Math.random() * WALKER_HEADS.length),
+          torsoIdx: Math.floor(Math.random() * WALKER_TORSOS.length),
+          palette: {
+            H: HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)],
+            S: SKIN_TONES[Math.floor(Math.random() * SKIN_TONES.length)],
+            E: '#0F172A',
+            G: '#38BDF8',
+            C: outfit.C,
+            W: outfit.W,
+            A: outfit.A,
+            P: PANTS_COLORS[Math.floor(Math.random() * PANTS_COLORS.length)],
+            D: '#0F172A'
+          }
+        };
+      }
+
+      // Helper to stamp a pixel matrix cleanly at integer coordinates
+      function drawMatrix(ctx, matrix, palette, x, y, scale = 2, flipX = false) {
+        const ox = Math.round(x);
+        const oy = Math.round(y);
+        const rows = matrix.length;
+        const cols = matrix[0].length;
+        for (let r = 0; r < rows; r++) {
+          const line = matrix[r];
+          for (let c = 0; c < cols; c++) {
+            const ch = line[c];
+            if (ch === '.' || !palette[ch]) continue;
+            const drawC = flipX ? (cols - 1 - c) : c;
+            ctx.fillStyle = palette[ch];
+            ctx.fillRect(ox + drawC * scale, oy + r * scale, scale, scale);
+          }
+        }
+      }
+
+      function drawWalkerSprite(ctx, person, x, y, facingLeft, legFrame) {
+        const matrix = WALKER_HEADS[person.headIdx]
+          .concat(WALKER_TORSOS[person.torsoIdx])
+          .concat(WALKER_LEGS[legFrame]);
+        drawMatrix(ctx, matrix, person.palette, x, y, 2, facingLeft);
+      }
+
+      // Crisp pixel-rounded rectangle helper (no soft antialiasing blur)
+      function fillPixelRoundRect(ctx, x, y, w, h, fill, border = null, bw = 1) {
+        const rx = Math.round(x);
+        const ry = Math.round(y);
+        const rw = Math.round(w);
+        const rh = Math.round(h);
+        if (border) {
+          ctx.fillStyle = border;
+          ctx.fillRect(rx + 1, ry, rw - 2, rh);
+          ctx.fillRect(rx, ry + 1, rw, rh - 2);
+        }
+        ctx.fillStyle = fill;
+        ctx.fillRect(rx + bw + 1, ry + bw, rw - 2 * bw - 2, rh - 2 * bw);
+        ctx.fillRect(rx + bw, ry + bw + 1, rw - 2 * bw, rh - 2 * bw - 2);
+      }
+
+      // =========================================================================
+      // 4. BOUNDED PIXEL PARTICLE POOL (< 180 PARTICLES)
+      // =========================================================================
+      class ParticlePool {
+        constructor(max) {
+          this.max = max;
+          this.pool = [];
+          for (let i = 0; i < max; i++) {
+            this.pool.push({
+              active: false, x: 0, y: 0, vx: 0, vy: 0,
+              life: 0, maxLife: 1, size: 2, color: '#38BDF8', gravity: 0
+            });
+          }
+          this.cursor = 0;
+        }
+
+        spawn(x, y, vx, vy, life, size, color, gravity = 0) {
+          const p = this.pool[this.cursor];
+          this.cursor = (this.cursor + 1) % this.max;
+          p.active = true;
+          p.x = x;
+          p.y = y;
+          p.vx = vx;
+          p.vy = vy;
+          p.life = life;
+          p.maxLife = life;
+          p.size = size;
+          p.color = color;
+          p.gravity = gravity;
+        }
+
+        update(dt) {
+          for (let i = 0; i < this.max; i++) {
+            const p = this.pool[i];
+            if (!p.active) continue;
+            p.life -= dt;
+            if (p.life <= 0) {
+              p.active = false;
+              continue;
+            }
+            p.vy += p.gravity * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+          }
+        }
+
+        draw(ctx) {
+          for (let i = 0; i < this.max; i++) {
+            const p = this.pool[i];
+            if (!p.active) continue;
+            const ratio = p.life / p.maxLife;
+            ctx.globalAlpha = ratio > 0.35 ? 1 : ratio / 0.35;
+            ctx.fillStyle = p.color;
+            ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      // =========================================================================
+      // 5. MAIN AUTONOMOUS FACTORY ENGINE ("VOICE REFINERY")
+      // =========================================================================
+      class VoiceRefineryFactory {
+        constructor(canvas) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext('2d', { alpha: false });
+          this.sound = new WarmVoiceAudio();
+          this.particles = new ParticlePool(MAX_PARTICLES);
+          this.reducedMotion = window.matchMedia &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+          this.lang = 'EN';
+          this.time = 0;
+          this.isMobile = false;
+          this.W = 640;
+          this.H = 380;
+          this.L = {};
+
+          // Fleeting status whisper (for M mute / L lang toggle / initial audio tap)
+          this.whisperText = '';
+          this.whisperTimer = 0;
+          this.introHintTimer = 5.5;
+
+          // Rube Goldberg causal reveal flags (0 -> 1 as physical collisions wake machines)
+          this.reveal = {
+            laser: 0,
+            saws: 0,
+            piston: 0,
+            belt1: 0,
+            form: 0,
+            belt2: 0,
+            human: 0
+          };
+
+          // Progressive multi-lane scaling state: Phase 1 -> Phase 2 -> Phase 3 -> graceful reset
+          this.phase = 1;
+          this.phaseCompleted = 0;
+          this.callSeq = 1;
+          this.scriptIdx = [0, 0, 0];
+
+          // Mechanical animation states
+          this.sawAngle = 0;
+          this.sawHeat = [0, 0, 0];
+          this.sawShake = [0, 0, 0];
+          this.sawFlash = [0, 0, 0];
+          this.laserPulse = 0;
+          this.belt1Scroll = 0;
+          this.belt2Scroll = 0;
+
+          // Piston physics
+          this.pistonState = 'idle'; // 'idle' | 'down' | 'hold' | 'up'
+          this.pistonOffset = 0;
+          this.pistonHoldTimer = 0;
+          this.pistonQueue = [];
+          this.activePistonToken = null;
+
+          // Entities in flight
+          this.floatingWords = [];
+          this.droppingTokens = [];
+          this.belt1Tokens = [];
+          this.forms = new Map();
+          this.displayCallId = null;
+          this.formFlash = 0;
+          this.packets = [];
+          this.popups = [];
+
+          // Human Reviewer state
+          this.humanArm = 0; // 0 = typing, 1 = stamping
+          this.humanStampTimer = 0;
+          this.humanScreenMode = 'idle'; // 'idle' | 'ok' | 'amber'
+          this.humanScreenTimer = 0;
+          this.humanApprovedCount = 0;
+
+          // 3 Organization Lanes (Hospital, Bank, Telecom)
+          this.lanes = [0, 1, 2].map((i) => this.createLane(i));
+
+          this.resize();
+          this.startInitialCausalSequence();
+        }
+
+        createLane(index) {
+          return {
+            index,
+            unlocked: false,
+            awakeAlpha: 0,
+            phoneVisible: false,
+            phoneRingTimer: 0,
+            phoneRingPulse: 0,
+            wavePulseX: null,
+            state: 'dormant', // 'dormant' | 'walking_in' | 'ringing' | 'streaming' | 'cooldown'
+            cooldown: 0,
+            callId: 0,
+            script: null,
+            wordCursor: 0,
+            wordTimer: 0,
+            syllableTimer: 0,
+            speechEnergy: 0,
+            targetEnergy: 0,
+            agentTurn: false,
+            noisyCall: false,
+            personSeed: index * 7,
+            walkers: [], // Dynamic walking people arriving & departing per wave
+            cols: []     // Quantized dot-matrix spectrogram columns strictly RIGHT of laser
+          };
+        }
+
+        // Compute responsive logical grid and exact zero-clipping layout anchors
+        resize() {
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const portraitMobile = vw < 768 && vh > vw;
+
+          const prevMobile = this.isMobile;
+          this.isMobile = portraitMobile;
+          this.W = portraitMobile ? 360 : 640;
+          this.H = portraitMobile ? 620 : 380;
+
+          this.canvas.width = this.W;
+          this.canvas.height = this.H;
+          this.ctx.imageSmoothingEnabled = false;
+
+          const scale = Math.min(vw / this.W, vh / this.H);
+          const cssW = Math.floor(this.W * scale);
+          const cssH = Math.floor(this.H * scale);
+          this.canvas.style.width = `${cssW}px`;
+          this.canvas.style.height = `${cssH}px`;
+
+          if (!portraitMobile) {
+            // DESKTOP 640 x 380 LAYOUT
+            // Right of laserX (374..516): Sound waves only
+            // Left of laserX (68..374): Centered crisp pixel text only -> falls straight into Piston or shreds on 3 large blades
+            this.L = {
+              laneY: [54, 118, 182],
+              specStartX: 516,
+              specEndX: 68,
+              gateX: 520,
+              avatarX: 566,
+              phoneX: 598,
+              sawX: 40,
+              sawR: 26,
+              laserX: 374,
+              laserTopY: 22,
+              pistonX: 248,
+              pistonTopY: 220,
+              belt1X1: 214,
+              belt1X2: 412,
+              belt1Y: 272,
+              formX: 424,
+              formY: 226,
+              formW: 204,
+              belt2X1: 132,
+              belt2X2: 536,
+              belt2Y: 346,
+              humanX: 18,
+              humanY: 290,
+              deskStopX: 138
+            };
+          } else {
+            // MOBILE PORTRAIT 360 x 620 LAYOUT (generous bottom clearance, zero cut-off)
+            this.L = {
+              laneY: [64, 130, 196],
+              specStartX: 264,
+              specEndX: 54,
+              gateX: 268,
+              avatarX: 308,
+              phoneX: 328,
+              sawX: 31,
+              sawR: 22,
+              laserX: 196,
+              laserTopY: 34,
+              pistonX: 112,
+              pistonTopY: 264,
+              belt1X1: 78,
+              belt1X2: 168,
+              belt1Y: 318,
+              formX: 176,
+              formY: 274,
+              formW: 176,
+              belt2X1: 120,
+              belt2X2: 332,
+              belt2Y: 534,
+              humanX: 12,
+              humanY: 478,
+              deskStopX: 124
+            };
+          }
+
+          if (prevMobile !== this.isMobile) {
+            this.lanes.forEach((ln) => { ln.cols = []; });
+            this.floatingWords = [];
+          }
+        }
+
+        // Kick off from pure #000000 black: only Lane 1 (Hospital) awakens via arriving caller + phone ring
+        startInitialCausalSequence() {
+          this.phase = 1;
+          this.phaseCompleted = 0;
+          const lane0 = this.lanes[0];
+          lane0.unlocked = true;
+          lane0.state = 'cooldown';
+          lane0.cooldown = 0.35;
+        }
+
+        // Spawn a brand-new procedurally generated person who walks in from the right edge
+        beginLaneArrival(lane) {
+          lane.unlocked = true;
+          lane.state = 'walking_in';
+          lane.personSeed++;
+
+          lane.walkers.forEach((w) => {
+            if (w.state !== 'leaving') w.state = 'leaving';
+          });
+
+          const person = buildRandomPerson(lane.index, lane.personSeed);
+          lane.walkers.push({
+            person,
+            x: this.W + 14,
+            state: 'entering', // 'entering' | 'talking' | 'leaving'
+            walkCycle: Math.random() * 4
+          });
+        }
+
+        // Trigger a lane's green telephone ring -> acoustic wave -> spectrogram
+        beginLaneRing(lane) {
+          lane.unlocked = true;
+          lane.phoneVisible = true;
+          lane.state = 'ringing';
+          lane.phoneRingTimer = 0.95;
+          lane.phoneRingPulse = 0;
+          lane.wavePulseX = null;
+          this.sound.playPhoneRing();
+        }
+
+        startLaneCall(lane) {
+          const orgKey = ORG_META[lane.index].id;
+          const pool = SCRIPTS[this.lang][orgKey];
+          const idx = this.scriptIdx[lane.index] % pool.length;
+          this.scriptIdx[lane.index]++;
+          const script = pool[idx];
+
+          lane.state = 'streaming';
+          lane.callId = this.callSeq++;
+          lane.script = script;
+          lane.wordCursor = 0;
+          lane.wordTimer = 0.45;
+          lane.syllableTimer = 0.05;
+          lane.agentTurn = false;
+          lane.noisyCall = script.confidence < 90;
+
+          this.forms.set(lane.callId, {
+            callId: lane.callId,
+            laneIdx: lane.index,
+            orgKey,
+            labels: script.labels.slice(),
+            values: ['', '', ''],
+            repairedValues: [null, null, null],
+            filledCount: 0,
+            confidence: script.confidence,
+            packed: false
+          });
+        }
+
+        // Interactive click/tap handler: unlocks Web Audio + allows clicking any amber packet to approve manually
+        handlePointer(clientX, clientY) {
+          this.sound.unlock();
+          this.introHintTimer = 0;
+
+          const rect = this.canvas.getBoundingClientRect();
+          const lx = ((clientX - rect.left) / rect.width) * this.W;
+          const ly = ((clientY - rect.top) / rect.height) * this.H;
+
+          for (let i = 0; i < this.packets.length; i++) {
+            const pkt = this.packets[i];
+            if (pkt.confidence < 90 && pkt.state !== 'approved') {
+              if (lx >= pkt.x - 12 && lx <= pkt.x + 54 && ly >= pkt.y - 12 && ly <= pkt.y + 42) {
+                this.approvePacket(pkt, true);
+                return;
+              }
+            }
+          }
+        }
+
+        handleKey(e) {
+          const k = e.key ? e.key.toLowerCase() : '';
+          if (k === 'm') {
+            this.sound.unlock();
+            const muted = this.sound.toggleMute();
+            this.showWhisper(muted ? 'AUDIO MUTED' : 'AUDIO ON');
+          } else if (k === 'l') {
+            this.sound.unlock();
+            this.lang = this.lang === 'EN' ? 'DE' : 'EN';
+            this.showWhisper(this.lang === 'DE' ? 'SPRACHE: DE' : 'LANGUAGE: EN');
+          }
+        }
+
+        showWhisper(text) {
+          this.whisperText = text;
+          this.whisperTimer = 2.0;
+        }
+
+        addPopup(text, x, y, color, life = 1.15) {
+          this.popups.push({ text, x, y, vy: -18, color, life, maxLife: life });
+        }
+
+        // =========================================================================
+        // 6. SIMULATION UPDATE (BOUNDED DELTA-TIME)
+        // =========================================================================
+        update(dt) {
+          this.time += dt;
+          if (this.whisperTimer > 0) this.whisperTimer = Math.max(0, this.whisperTimer - dt);
+          if (this.introHintTimer > 0) this.introHintTimer = Math.max(0, this.introHintTimer - dt);
+          if (this.formFlash > 0) this.formFlash = Math.max(0, this.formFlash - dt * 2.5);
+          if (this.laserPulse > 0) this.laserPulse = Math.max(0, this.laserPulse - dt * 3.5);
+          for (let s = 0; s < 3; s++) {
+            if (this.sawHeat[s] > 0) this.sawHeat[s] = Math.max(0, this.sawHeat[s] - dt * 2.0);
+            if (this.sawShake[s] > 0) this.sawShake[s] = Math.max(0, this.sawShake[s] - dt * 6.5);
+            if (this.sawFlash[s] > 0) this.sawFlash[s] = Math.max(0, this.sawFlash[s] - dt * 7.5);
+          }
+          if (this.humanStampTimer > 0) {
+            this.humanStampTimer = Math.max(0, this.humanStampTimer - dt);
+            if (this.humanStampTimer <= 0) this.humanArm = 0;
+          }
+          if (this.humanScreenTimer > 0) {
+            this.humanScreenTimer = Math.max(0, this.humanScreenTimer - dt);
+            if (this.humanScreenTimer <= 0) this.humanScreenMode = 'idle';
+          }
+
+          // Smooth Rube Goldberg reveal interpolations
+          if (this.reveal.belt1 > 0 && this.reveal.belt1 < 1) {
+            this.reveal.belt1 = Math.min(1, this.reveal.belt1 + dt * 2.4);
+          }
+          if (this.reveal.belt2 > 0 && this.reveal.belt2 < 1) {
+            this.reveal.belt2 = Math.min(1, this.reveal.belt2 + dt * 2.2);
+          }
+          if (this.reveal.human > 0 && this.reveal.human < 1) {
+            this.reveal.human = Math.min(1, this.reveal.human + dt * 2.4);
+          }
+
+          // Mechanical rotations & belt scrolling
+          const motionScale = this.reducedMotion ? 0.35 : 1.0;
+          const speedBoost = this.phase === 3 ? 1.24 : (this.phase === 2 ? 1.12 : 1.0);
+          const maxHeat = Math.max(this.sawHeat[0], this.sawHeat[1], this.sawHeat[2]);
+
+          if (this.reveal.saws > 0) {
+            this.sawAngle += dt * (5.2 + maxHeat * 5.0) * motionScale;
+          }
+          if (this.reveal.belt1 > 0.2) {
+            this.belt1Scroll = (this.belt1Scroll + dt * 44 * speedBoost * motionScale) % 12;
+          }
+          if (this.reveal.belt2 > 0.2) {
+            this.belt2Scroll = (this.belt2Scroll + dt * 38 * speedBoost * motionScale) % 12;
+          }
+
+          this.updateLanes(dt, speedBoost);
+          this.updateFloatingWords(dt, speedBoost);
+          this.updateDroppingTokens(dt);
+          this.updatePiston(dt);
+          this.updateBelt1Tokens(dt, speedBoost);
+          this.updatePackets(dt, speedBoost);
+          this.updatePopups(dt);
+          this.particles.update(dt);
+        }
+
+        updateLanes(dt, speedBoost) {
+          const specSpeed = (this.isMobile ? 64 : 98) * speedBoost;
+          const walkSpeed = (this.isMobile ? 48 : 62) * speedBoost;
+
+          for (let i = 0; i < this.lanes.length; i++) {
+            const lane = this.lanes[i];
+            const ly = this.L.laneY[i];
+
+            // Update arriving, talking, and departing walkers on this lane
+            for (let w = lane.walkers.length - 1; w >= 0; w--) {
+              const walker = lane.walkers[w];
+              if (walker.state === 'entering') {
+                walker.x -= walkSpeed * dt;
+                walker.walkCycle += dt * 9;
+                if (walker.x <= this.L.avatarX) {
+                  walker.x = this.L.avatarX;
+                  walker.state = 'talking';
+                  if (lane.state === 'walking_in') {
+                    this.beginLaneRing(lane);
+                  }
+                }
+              } else if (walker.state === 'leaving') {
+                walker.x += (walkSpeed * 1.15) * dt;
+                walker.walkCycle += dt * 10;
+                if (walker.x > this.W + 24) {
+                  lane.walkers.splice(w, 1);
+                }
+              }
+            }
+
+            // Fade locked-out lanes cleanly back into the void when looping to Phase 1
+            if (!lane.unlocked && lane.state === 'cooldown') {
+              lane.awakeAlpha = Math.max(0, lane.awakeAlpha - dt * 1.4);
+              if (lane.awakeAlpha <= 0) {
+                lane.phoneVisible = false;
+                lane.state = 'dormant';
+              }
+            }
+
+            if (lane.state === 'cooldown') {
+              if (lane.unlocked) {
+                lane.cooldown -= dt;
+                if (lane.cooldown <= 0) {
+                  this.beginLaneArrival(lane);
+                }
+              }
+            } else if (lane.state === 'ringing') {
+              lane.phoneRingTimer -= dt;
+              lane.phoneRingPulse += dt * 5.2;
+
+              if (lane.phoneRingTimer < 0.45 && lane.wavePulseX === null) {
+                lane.wavePulseX = this.L.phoneX;
+              }
+              if (lane.wavePulseX !== null) {
+                lane.wavePulseX -= dt * 160;
+                if (lane.wavePulseX <= this.L.gateX + 18) {
+                  lane.awakeAlpha = Math.min(1, lane.awakeAlpha + dt * 5.0);
+                }
+              }
+              if (lane.phoneRingTimer <= 0) {
+                lane.awakeAlpha = 1;
+                lane.wavePulseX = null;
+                this.startLaneCall(lane);
+              }
+            } else if (lane.state === 'streaming') {
+              lane.awakeAlpha = Math.min(1, lane.awakeAlpha + dt * 3.0);
+
+              // Accelerated warm vocal syllable cadence (~9-11 syllables/sec)
+              lane.syllableTimer -= dt * speedBoost;
+              if (lane.syllableTimer <= 0) {
+                lane.syllableTimer = 0.088 + Math.random() * 0.024;
+                lane.targetEnergy = 0.42 + Math.random() * 0.58;
+                if (Math.random() < 0.72) {
+                  const emphasis = lane.wordCursor < lane.script.words.length &&
+                    lane.script.words[lane.wordCursor].key >= 0;
+                  this.sound.playSyllable(lane.index, lane.agentTurn, emphasis);
+                }
+              }
+              lane.speechEnergy += (lane.targetEnergy - lane.speechEnergy) * Math.min(1, dt * 22);
+              lane.targetEnergy = Math.max(0.14, lane.targetEnergy - dt * 2.5);
+
+              // Spawn quantized spectrogram dot-matrix columns at gate exit (strictly RIGHT of laser)
+              if (
+                lane.cols.length === 0 ||
+                (this.L.specStartX - lane.cols[lane.cols.length - 1].x) >= DOT_PITCH
+              ) {
+                const amp = Math.max(0.16, Math.min(1.0, lane.speechEnergy));
+                lane.cols.push({
+                  x: this.L.specStartX,
+                  amp,
+                  noisy: lane.noisyCall && Math.random() < 0.24
+                });
+              }
+
+              // Spawn crisp centered spoken words RIGHT AT the vertical laser as waves convert
+              lane.wordTimer -= dt * speedBoost;
+              if (lane.wordTimer <= 0) {
+                if (lane.wordCursor < lane.script.words.length) {
+                  const wObj = lane.script.words[lane.wordCursor];
+                  lane.wordCursor++;
+                  if (lane.wordCursor % 2 === 0) lane.agentTurn = !lane.agentTurn;
+                  lane.wordTimer = this.isMobile ? 0.62 : 0.68;
+
+                  if (this.reveal.laser < 1) this.reveal.laser = 1;
+                  this.laserPulse = 1;
+
+                  this.floatingWords.push({
+                    laneIdx: lane.index,
+                    callId: lane.callId,
+                    text: wObj.text,
+                    keyIdx: wObj.key,
+                    val: wObj.val || wObj.text,
+                    repaired: wObj.repaired || null,
+                    noisy: lane.noisyCall && wObj.key === 1,
+                    x: this.L.laserX - 8,
+                    y: ly,
+                    extracted: false
+                  });
+
+                  const sparkCount = this.reducedMotion ? 2 : 5;
+                  for (let k = 0; k < sparkCount; k++) {
+                    this.particles.spawn(
+                      this.L.laserX - 2,
+                      ly + (Math.random() - 0.5) * 14,
+                      -18 - Math.random() * 34,
+                      (Math.random() - 0.5) * 44,
+                      0.22 + Math.random() * 0.16,
+                      2,
+                      k % 2 === 0 ? '#FFFFFF' : '#38BDF8',
+                      20
+                    );
+                  }
+                } else {
+                  // Finished streaming: current caller turns around and walks away
+                  lane.walkers.forEach((wk) => {
+                    if (wk.state !== 'leaving') wk.state = 'leaving';
+                  });
+                  lane.state = 'cooldown';
+                  lane.cooldown = this.phase === 3 ? 1.45 : (this.phase === 2 ? 1.85 : 2.35);
+                }
+              }
+            }
+
+            // Advance spectrogram columns Right-to-Left ONLY up to the Vertical Scan Laser
+            for (let c = lane.cols.length - 1; c >= 0; c--) {
+              const col = lane.cols[c];
+              col.x -= specSpeed * dt;
+
+              if (col.x <= this.L.laserX + 2) {
+                if (this.reveal.laser < 1) this.reveal.laser = 1;
+                this.laserPulse = Math.min(1, this.laserPulse + 0.25);
+
+                if (!this.reducedMotion && Math.random() < 0.42) {
+                  this.particles.spawn(
+                    this.L.laserX,
+                    ly + (Math.random() - 0.5) * 28,
+                    -10 - Math.random() * 24,
+                    (Math.random() - 0.5) * 32,
+                    0.18 + Math.random() * 0.15,
+                    2,
+                    col.noisy ? '#F59E0B' : (Math.random() < 0.5 ? '#67E8F9' : '#38BDF8'),
+                    0
+                  );
+                }
+                lane.cols.splice(c, 1);
+              }
+            }
+          }
+        }
+
+        updateFloatingWords(dt, speedBoost) {
+          const wordSpeed = (this.isMobile ? 54 : 84) * speedBoost;
+          const extractX = this.L.pistonX;
+
+          for (let i = this.floatingWords.length - 1; i >= 0; i--) {
+            const w = this.floatingWords[i];
+            w.x -= wordSpeed * dt;
+
+            // Keyword passes directly over Piston -> detaches and FALLS straight down under gravity
+            if (w.keyIdx >= 0 && !w.extracted && w.x <= extractX) {
+              w.extracted = true;
+              if (this.reveal.piston < 1) this.reveal.piston = 1;
+
+              this.droppingTokens.push({
+                callId: w.callId,
+                laneIdx: w.laneIdx,
+                keyIdx: w.keyIdx,
+                val: w.val,
+                repaired: w.repaired,
+                noisy: w.noisy,
+                x: this.L.pistonX,
+                y: w.y,
+                vy: 18,
+                targetY: this.L.belt1Y - 10
+              });
+
+              for (let k = 0; k < 4; k++) {
+                this.particles.spawn(
+                  this.L.pistonX + (Math.random() - 0.5) * 16,
+                  w.y,
+                  (Math.random() - 0.5) * 26,
+                  -14 - Math.random() * 18,
+                  0.22,
+                  2,
+                  w.noisy ? '#F59E0B' : '#4ADE80',
+                  60
+                );
+              }
+
+              this.floatingWords.splice(i, 1);
+              continue;
+            }
+
+            // Remaining words smash directly into their lane's LARGE Saw Blade -> JUICY SHREDDING
+            const halfW = Math.ceil((measurePixelText(w.text, 1) + 10) / 2);
+            if (w.x - halfW <= this.L.specEndX) {
+              if (this.reveal.saws < 1) this.reveal.saws = 1;
+              this.shredWordAtBlade(w);
+              this.floatingWords.splice(i, 1);
+            }
+          }
+        }
+
+        // Juicy multi-layered pixel explosion when a word hits one of the 3 large saw blades
+        shredWordAtBlade(w) {
+          const idx = w.laneIdx;
+          const by = this.L.laneY[idx];
+          const impactX = this.L.specEndX - 2;
+
+          this.sawHeat[idx] = 1.0;
+          this.sawShake[idx] = 1.0;
+          this.sawFlash[idx] = 1.0;
+          this.sound.playWordShred();
+
+          const burst = this.reducedMotion ? 8 : 22;
+          const colors = ['#FFFFFF', '#E2E8F0', '#38BDF8', '#EF4444', '#F97316', '#FDE047'];
+          for (let k = 0; k < burst; k++) {
+            const angle = Math.PI * 0.55 + Math.random() * Math.PI * 0.9;
+            const speed = 35 + Math.random() * 115;
+            const col = colors[k % colors.length];
+            const sz = k % 4 === 0 ? 3 : 2;
+            this.particles.spawn(
+              impactX + (Math.random() - 0.5) * 6,
+              by + (Math.random() - 0.5) * 14,
+              Math.cos(angle) * speed - 12,
+              Math.sin(angle) * speed - 22,
+              0.32 + Math.random() * 0.36,
+              sz,
+              col,
+              185
+            );
+          }
+        }
+
+        updateDroppingTokens(dt) {
+          const gravity = 540;
+          for (let i = this.droppingTokens.length - 1; i >= 0; i--) {
+            const t = this.droppingTokens[i];
+            t.vy += gravity * dt;
+            t.y += t.vy * dt;
+            if (t.y >= t.targetY) {
+              t.y = t.targetY;
+              this.pistonQueue.push(t);
+              this.droppingTokens.splice(i, 1);
+            }
+          }
+        }
+
+        updatePiston(dt) {
+          const stroke = 20;
+          if (this.pistonState === 'idle') {
+            if (this.pistonQueue.length > 0) {
+              this.activePistonToken = this.pistonQueue.shift();
+              this.pistonState = 'down';
+            }
+          } else if (this.pistonState === 'down') {
+            this.pistonOffset += dt * 210;
+            if (this.pistonOffset >= stroke) {
+              this.pistonOffset = stroke;
+              this.pistonState = 'hold';
+              this.pistonHoldTimer = 0.085;
+
+              if (this.reveal.belt1 === 0) this.reveal.belt1 = 0.05;
+              if (this.reveal.form < 1) this.reveal.form = 1;
+              this.sound.playPistonThump();
+
+              // Micro-puff hydraulic impact particles
+              const px = this.L.pistonX;
+              const py = this.L.belt1Y - 2;
+              const puffs = this.reducedMotion ? 4 : 10;
+              for (let k = 0; k < puffs; k++) {
+                const dir = k % 2 === 0 ? -1 : 1;
+                this.particles.spawn(
+                  px + dir * (4 + Math.random() * 8),
+                  py - Math.random() * 3,
+                  dir * (26 + Math.random() * 44),
+                  -14 - Math.random() * 24,
+                  0.28 + Math.random() * 0.16,
+                  k % 3 === 0 ? 3 : 2,
+                  k % 2 === 0 ? '#4ADE80' : '#E2E8F0',
+                  65
+                );
+              }
+
+              // Launch stamped token onto Belt #1 (LTR)
+              if (this.activePistonToken) {
+                const tok = this.activePistonToken;
+                this.belt1Tokens.push({
+                  callId: tok.callId,
+                  laneIdx: tok.laneIdx,
+                  keyIdx: tok.keyIdx,
+                  val: tok.val,
+                  repaired: tok.repaired,
+                  noisy: tok.noisy,
+                  x: this.L.pistonX + 12,
+                  y: this.L.belt1Y - 12
+                });
+                this.activePistonToken = null;
+              }
+            }
+          } else if (this.pistonState === 'hold') {
+            this.pistonHoldTimer -= dt;
+            if (this.pistonHoldTimer <= 0) this.pistonState = 'up';
+          } else if (this.pistonState === 'up') {
+            this.pistonOffset -= dt * 130;
+            if (this.pistonOffset <= 0) {
+              this.pistonOffset = 0;
+              this.pistonState = 'idle';
+            }
+          }
+        }
+
+        updateBelt1Tokens(dt, speedBoost) {
+          const speed = (this.isMobile ? 84 : 112) * speedBoost;
+          const destX = this.L.formX + 4;
+
+          for (let i = this.belt1Tokens.length - 1; i >= 0; i--) {
+            const tok = this.belt1Tokens[i];
+            tok.x += speed * dt;
+            if (tok.x >= destX) {
+              this.applyTokenToForm(tok);
+              this.belt1Tokens.splice(i, 1);
+            }
+          }
+        }
+
+        applyTokenToForm(tok) {
+          const form = this.forms.get(tok.callId);
+          if (!form || form.packed) return;
+
+          this.displayCallId = tok.callId;
+          if (!form.values[tok.keyIdx]) {
+            form.values[tok.keyIdx] = tok.val;
+            form.repairedValues[tok.keyIdx] = tok.repaired || null;
+            form.filledCount++;
+            this.formFlash = 1;
+
+            const isLowConf = form.confidence < 90 && tok.keyIdx === 1;
+            const popText = form.filledCount === 3
+              ? (form.confidence >= 90 ? '100%' : `${form.confidence}%`)
+              : '+33%';
+            const popColor = isLowConf ? '#F59E0B' : '#4ADE80';
+
+            this.addPopup(
+              popText,
+              this.L.formX + this.L.formW - 22,
+              this.L.formY + 22 + tok.keyIdx * 20,
+              popColor,
+              1.05
+            );
+            this.sound.playTriadChime(form.filledCount === 3);
+
+            // Sparkle on form bracket fill
+            for (let k = 0; k < 5; k++) {
+              this.particles.spawn(
+                this.L.formX + 36 + Math.random() * (this.L.formW - 50),
+                this.L.formY + 24 + tok.keyIdx * 20,
+                (Math.random() - 0.5) * 35,
+                -18 - Math.random() * 25,
+                0.35,
+                2,
+                popColor,
+                50
+              );
+            }
+
+            if (form.filledCount >= 3) {
+              form.packed = true;
+              this.packFormToReturnBelt(form);
+            }
+          }
+        }
+
+        packFormToReturnBelt(form) {
+          if (this.reveal.belt2 === 0) this.reveal.belt2 = 0.05;
+          if (this.reveal.human === 0) this.reveal.human = 0.05;
+
+          const startX = this.L.formX + Math.floor(this.L.formW * 0.48);
+          const startY = this.L.formY + 62;
+          this.packets.push({
+            callId: form.callId,
+            laneIdx: form.laneIdx,
+            confidence: form.confidence,
+            repaired: false,
+            x: startX,
+            y: startY,
+            vy: 0,
+            state: 'dropping', // 'dropping' | 'riding' | 'reviewing' | 'approved'
+            reviewTimer: 0,
+            flashTimer: 0
+          });
+        }
+
+        updatePackets(dt, speedBoost) {
+          const beltSpeed = (this.isMobile ? 54 : 74) * speedBoost;
+          const beltSurfaceY = this.L.belt2Y - 22;
+
+          for (let i = this.packets.length - 1; i >= 0; i--) {
+            const pkt = this.packets[i];
+            if (pkt.flashTimer > 0) pkt.flashTimer = Math.max(0, pkt.flashTimer - dt * 2.5);
+
+            if (pkt.state === 'dropping') {
+              pkt.vy += 420 * dt;
+              pkt.y += pkt.vy * dt;
+              if (pkt.y >= beltSurfaceY) {
+                pkt.y = beltSurfaceY;
+                pkt.state = 'riding';
+                for (let k = 0; k < 4; k++) {
+                  this.particles.spawn(
+                    pkt.x + 18,
+                    this.L.belt2Y - 2,
+                    (Math.random() - 0.5) * 35,
+                    -16 - Math.random() * 14,
+                    0.25,
+                    2,
+                    pkt.confidence >= 90 ? '#4ADE80' : '#F59E0B',
+                    70
+                  );
+                }
+              }
+            } else if (pkt.state === 'riding') {
+              // Keep safe spacing if another packet is currently under Human review
+              const blocked = this.packets.some(
+                (other) => other !== pkt && other.state === 'reviewing' &&
+                  pkt.x - other.x < 48 && pkt.x > other.x
+              );
+              if (!blocked) {
+                pkt.x -= beltSpeed * dt;
+              }
+              if (pkt.x <= this.L.deskStopX) {
+                pkt.x = this.L.deskStopX;
+                pkt.state = 'reviewing';
+                pkt.reviewTimer = pkt.confidence < 90 ? 1.55 : 0.34;
+                this.humanScreenMode = pkt.confidence < 90 ? 'amber' : 'ok';
+                this.humanScreenTimer = pkt.reviewTimer + 0.45;
+              }
+            } else if (pkt.state === 'reviewing') {
+              pkt.reviewTimer -= dt;
+              if (pkt.reviewTimer <= 0) {
+                this.approvePacket(pkt, false);
+              }
+            } else if (pkt.state === 'approved') {
+              pkt.x -= beltSpeed * 1.45 * dt;
+              if (pkt.x < -56) {
+                this.forms.delete(pkt.callId);
+                this.packets.splice(i, 1);
+              }
+            }
+          }
+        }
+
+        // Human Reviewer stamps APPROVED (and repairs any 74% amber packet to 100% green)
+        approvePacket(pkt, manualClick) {
+          if (pkt.state === 'approved') return;
+          const wasAmber = pkt.confidence < 90;
+          if (wasAmber) {
+            pkt.confidence = 100;
+            pkt.repaired = true;
+            pkt.flashTimer = 1.0;
+          }
+          pkt.state = 'approved';
+
+          this.humanArm = 1;
+          this.humanStampTimer = 0.42;
+          this.humanScreenMode = 'ok';
+          this.humanScreenTimer = 0.8;
+          this.humanApprovedCount++;
+
+          this.sound.playTriadChime(true);
+
+          const label = wasAmber
+            ? (manualClick ? '100% VERIFIED ✓' : 'REPAIRED 100% ✓')
+            : 'APPROVED ✓';
+          this.addPopup(label, Math.max(54, pkt.x + 18), pkt.y - 10, '#4ADE80', 1.35);
+
+          // Subtle celebratory pixel sparks around Human desk
+          const sparks = this.reducedMotion ? 5 : 12;
+          for (let k = 0; k < sparks; k++) {
+            this.particles.spawn(
+              pkt.x + 18,
+              pkt.y + 8,
+              (Math.random() - 0.5) * 90,
+              -28 - Math.random() * 55,
+              0.45 + Math.random() * 0.25,
+              2,
+              k % 3 === 0 ? '#FFFFFF' : (k % 2 === 0 ? '#4ADE80' : '#38BDF8'),
+              110
+            );
+          }
+
+          this.advanceFactoryScale();
+        }
+
+        // Progressive 3-Lane Scaling -> Showcase Full Parallel Throughput -> Seamless Loop
+        advanceFactoryScale() {
+          this.phaseCompleted++;
+
+          if (this.phase === 1 && this.phaseCompleted >= 1) {
+            this.phase = 2;
+            this.phaseCompleted = 0;
+            this.lanes[1].unlocked = true;
+            this.lanes[1].state = 'cooldown';
+            this.lanes[1].cooldown = 0.25;
+            this.addPopup('LANE 2 ONLINE', this.L.gateX - 18, this.L.laneY[1] - 18, '#F59E0B', 1.4);
+          } else if (this.phase === 2 && this.phaseCompleted >= 2) {
+            this.phase = 3;
+            this.phaseCompleted = 0;
+            this.lanes[2].unlocked = true;
+            this.lanes[2].state = 'cooldown';
+            this.lanes[2].cooldown = 0.2;
+            this.addPopup('3X PARALLEL', this.L.gateX - 18, this.L.laneY[2] - 18, '#4ADE80', 1.4);
+          } else if (this.phase === 3 && this.phaseCompleted >= 5) {
+            this.phase = 1;
+            this.phaseCompleted = 0;
+            this.lanes[1].unlocked = false;
+            this.lanes[2].unlocked = false;
+            this.lanes[1].walkers.forEach((w) => { w.state = 'leaving'; });
+            this.lanes[2].walkers.forEach((w) => { w.state = 'leaving'; });
+            if (this.lanes[1].state !== 'streaming') this.lanes[1].state = 'cooldown';
+            if (this.lanes[2].state !== 'streaming') this.lanes[2].state = 'cooldown';
+          }
+        }
+
+        updatePopups(dt) {
+          for (let i = this.popups.length - 1; i >= 0; i--) {
+            const p = this.popups[i];
+            p.life -= dt;
+            p.y += p.vy * dt;
+            if (p.life <= 0) this.popups.splice(i, 1);
+          }
+        }
+
+        // =========================================================================
+        // 7. PURE #000000 CHUNKY PIXEL-ART RENDERER
+        // =========================================================================
+        render() {
+          const ctx = this.ctx;
+
+          // Pure Pitch Black Void (#000000) — zero background plates, cards, or HUD bars
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, this.W, this.H);
+
+          // 1. Spectrogram Dot-Matrix Lanes (strictly RIGHT of Vertical Scan Laser)
+          for (let i = 0; i < 3; i++) {
+            this.drawLaneSpectrogram(ctx, this.lanes[i]);
+          }
+
+          // 2. Right-Side Organization Intake Archways + Walking People + Tilted Green Phones
+          for (let i = 0; i < 3; i++) {
+            this.drawLaneIntake(ctx, this.lanes[i]);
+          }
+
+          // 3. Vertical Cyan Scan Laser (Right-Shifted boundary separating waves from centered text)
+          if (this.reveal.laser > 0) {
+            this.drawScanLaser(ctx);
+          }
+
+          // 4. Three Large Lane-Aligned Saw Blades (Far Left — zero '0 B' label)
+          if (this.reveal.saws > 0) {
+            this.drawThreeSawBlades(ctx);
+          }
+
+          // 5. Lower Conveyor Belt #1 (LTR > > >) & Industrial Pixel Pneumatic Piston
+          if (this.reveal.belt1 > 0) {
+            this.drawConveyorBelt(
+              ctx, this.L.belt1X1, this.L.belt1X2, this.L.belt1Y,
+              1, this.belt1Scroll, this.reveal.belt1, '#38BDF8'
+            );
+          }
+          if (this.reveal.piston > 0) {
+            this.drawPiston(ctx);
+          }
+
+          // 6. Pure Gravity Dropping Keywords & Belt #1 Stamped Tokens
+          this.drawDroppingTokens(ctx);
+          this.drawBelt1Tokens(ctx);
+
+          // 7. Crisp Form Brackets ([Consent], [Medication], [Slot], Verification %)
+          if (this.reveal.form > 0) {
+            this.drawStructuredForm(ctx);
+          }
+
+          // 8. Bottom Return Conveyor Belt #2 (RTL < < <) & Pixel Human Reviewer Desk
+          if (this.reveal.belt2 > 0) {
+            this.drawConveyorBelt(
+              ctx, this.L.belt2X1, this.L.belt2X2, this.L.belt2Y,
+              -1, this.belt2Scroll, this.reveal.belt2, '#4ADE80'
+            );
+          }
+          if (this.reveal.human > 0) {
+            this.drawHumanReviewer(ctx);
+          }
+
+          // 9. Verified Folder Packets riding RTL to Human Approval
+          for (let i = 0; i < this.packets.length; i++) {
+            this.drawPacket(ctx, this.packets[i]);
+          }
+
+          // 10. Floating Spoken Words (crisp dark halo/pill centered on lanes, left of laser)
+          this.drawFloatingWords(ctx);
+
+          // 11. Particles & Verification Popups (+33%, 100%, APPROVED)
+          this.particles.draw(ctx);
+          this.drawPopups(ctx);
+
+          // 12. Fleeting minimal whispers (audio hint / EN-DE / mute toggle)
+          this.drawWhispers(ctx);
+        }
+
+        // --- Quantized 3px x 3px Spaced Dot-Matrix Spectrogram (STRICTLY RIGHT OF LASER) ---
+        drawLaneSpectrogram(ctx, lane) {
+          if (lane.cols.length === 0) return;
+          const cy = this.L.laneY[lane.index];
+          const maxRowsHalf = 5;
+
+          for (let i = 0; i < lane.cols.length; i++) {
+            const col = lane.cols[i];
+            const x = Math.round(col.x);
+            if (x < this.L.laserX + 2 || x > this.L.specStartX + 2) continue;
+
+            const halfDots = Math.max(1, Math.round(col.amp * maxRowsHalf));
+            const outerCol = col.noisy ? '#D97706' : '#0284C7';
+            const midCol = col.noisy ? '#FBBF24' : '#38BDF8';
+
+            // Bright crisp white horizontal center core dot
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(x, cy - 1, DOT_SIZE, DOT_SIZE);
+
+            // Symmetrical spaced 3x3 pixel dots above & below center
+            for (let r = 1; r <= halfDots; r++) {
+              ctx.fillStyle = r <= 2 ? midCol : outerCol;
+              ctx.fillRect(x, cy - 1 - r * DOT_PITCH, DOT_SIZE, DOT_SIZE);
+              ctx.fillRect(x, cy - 1 + r * DOT_PITCH, DOT_SIZE, DOT_SIZE);
+            }
+          }
+        }
+
+        // --- Organization Archway + Dynamic Walking People + Tilted Green Phone ---
+        drawLaneIntake(ctx, lane) {
+          if (!lane.phoneVisible && lane.awakeAlpha <= 0 && lane.walkers.length === 0) return;
+          const cy = this.L.laneY[lane.index];
+          const gx = this.L.gateX;
+          const px = this.L.phoneX;
+
+          if (lane.wavePulseX !== null) {
+            ctx.fillStyle = '#4ADE80';
+            const wx = Math.round(lane.wavePulseX);
+            ctx.fillRect(wx, cy - 8, 2, 16);
+            ctx.fillStyle = '#38BDF8';
+            ctx.fillRect(wx - 4, cy - 5, 2, 10);
+          }
+
+          if (lane.awakeAlpha > 0) {
+            ctx.globalAlpha = lane.awakeAlpha;
+            const streaming = lane.state === 'streaming';
+            this.drawArchway(ctx, lane.index, gx, cy - 22, streaming);
+            ctx.globalAlpha = 1;
+          }
+
+          // Brand-new procedurally varied walkers arriving & departing every wave
+          for (let w = 0; w < lane.walkers.length; w++) {
+            const wk = lane.walkers[w];
+            const isWalking = wk.state === 'entering' || wk.state === 'leaving';
+            const facingLeft = wk.state !== 'leaving';
+            const legFrame = isWalking
+              ? (Math.floor(wk.walkCycle) % 2 === 0 ? 1 : 2)
+              : 0;
+            const talkBob = (!isWalking && lane.state === 'streaming' && !this.reducedMotion)
+              ? (Math.sin(this.time * 12 + lane.index) > 0 ? -1 : 0)
+              : 0;
+            drawWalkerSprite(ctx, wk.person, wk.x, cy - 14 + talkBob, facingLeft, legFrame);
+          }
+
+          // Tilted (~40deg) Bright Green Classic Telephone Handset + Pulsing Ring Arcs
+          if (lane.phoneVisible) {
+            const isRinging = lane.state === 'ringing';
+            const jx = isRinging && !this.reducedMotion ? Math.round(Math.sin(this.time * 52) * 1.5) : 0;
+            const jy = isRinging && !this.reducedMotion ? Math.round(Math.cos(this.time * 44) * 1.2) : 0;
+            const drawX = this.isMobile ? px - 4 : px;
+            const drawY = cy - 18;
+
+            if (isRinging) {
+              const pulse = Math.floor(lane.phoneRingPulse) % 3;
+              ctx.fillStyle = '#4ADE80';
+              if (pulse >= 0) {
+                ctx.fillRect(drawX - 4, drawY + 6, 2, 2);
+                ctx.fillRect(drawX - 6, drawY + 8, 2, 6);
+                ctx.fillRect(drawX - 4, drawY + 14, 2, 2);
+              }
+              if (pulse >= 1) {
+                ctx.fillStyle = '#22C55E';
+                ctx.fillRect(drawX - 8, drawY + 4, 2, 2);
+                ctx.fillRect(drawX - 10, drawY + 6, 2, 10);
+                ctx.fillRect(drawX - 8, drawY + 16, 2, 2);
+              }
+            }
+            drawMatrix(ctx, PHONE_SPRITE, PHONE_PAL, drawX + jx, drawY + jy, 2, false);
+          }
+        }
+
+        // Chunky pixel-shaded archways: Hospital [+], Bank Pillars, Telecom Antenna
+        drawArchway(ctx, idx, x, y, active) {
+          const ox = Math.round(x);
+          const oy = Math.round(y);
+          const glow = active ? '#38BDF8' : '#1E293B';
+
+          if (idx === 0) {
+            // LANE 1: HOSPITAL ARCHWAY WITH [+] MEDICAL CROSS
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(ox + 2, oy + 6, 36, 38);
+            ctx.fillStyle = '#CBD5E1';
+            ctx.fillRect(ox + 4, oy + 8, 32, 34);
+            ctx.fillStyle = '#050914';
+            ctx.fillRect(ox + 10, oy + 16, 20, 26);
+            ctx.fillStyle = '#94A3B8';
+            ctx.fillRect(ox + 6, oy + 16, 4, 26);
+            ctx.fillRect(ox + 30, oy + 16, 4, 26);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(ox + 13, oy + 1, 14, 13);
+            ctx.fillStyle = '#EF4444';
+            ctx.fillRect(ox + 18, oy + 3, 4, 9);
+            ctx.fillRect(ox + 15, oy + 6, 10, 3);
+            ctx.fillStyle = glow;
+            ctx.fillRect(ox + 8, oy + 16, 2, 26);
+          } else if (idx === 1) {
+            // LANE 2: BANK PILLAR / VAULT ARCHWAY
+            ctx.fillStyle = '#92400E';
+            ctx.fillRect(ox + 2, oy + 6, 36, 5);
+            ctx.fillStyle = '#F59E0B';
+            ctx.fillRect(ox + 6, oy + 2, 28, 4);
+            ctx.fillRect(ox + 12, oy - 1, 16, 3);
+            ctx.fillStyle = '#CBD5E1';
+            ctx.fillRect(ox + 4, oy + 11, 32, 33);
+            ctx.fillStyle = '#050914';
+            ctx.fillRect(ox + 12, oy + 17, 16, 27);
+            ctx.fillStyle = '#94A3B8';
+            ctx.fillRect(ox + 6, oy + 12, 4, 30);
+            ctx.fillRect(ox + 30, oy + 12, 4, 30);
+            ctx.fillStyle = '#FBBF24';
+            ctx.fillRect(ox + 17, oy + 12, 6, 4);
+            ctx.fillStyle = active ? '#F59E0B' : '#1E293B';
+            ctx.fillRect(ox + 10, oy + 17, 2, 27);
+          } else {
+            // LANE 3: TELECOM TOWER / ANTENNA ARCHWAY
+            ctx.fillStyle = '#64748B';
+            ctx.fillRect(ox + 19, oy - 7, 2, 14);
+            ctx.fillStyle = active ? '#4ADE80' : '#22C55E';
+            ctx.fillRect(ox + 17, oy - 9, 6, 4);
+            ctx.fillStyle = '#38BDF8';
+            ctx.fillRect(ox + 13, oy - 5, 2, 4);
+            ctx.fillRect(ox + 25, oy - 5, 2, 4);
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(ox + 3, oy + 7, 34, 37);
+            ctx.fillStyle = '#64748B';
+            ctx.fillRect(ox + 5, oy + 9, 30, 6);
+            ctx.fillStyle = '#050914';
+            ctx.fillRect(ox + 10, oy + 16, 20, 28);
+            ctx.fillStyle = active ? '#22C55E' : '#1E293B';
+            ctx.fillRect(ox + 8, oy + 16, 2, 28);
+            ctx.fillRect(ox + 28, oy + 11, 4, 2);
+          }
+        }
+
+        // --- Vertical Cyan Scan Laser ---
+        drawScanLaser(ctx) {
+          const lx = this.L.laserX;
+          const activeLanes = Math.max(1, this.lanes.filter((l) => l.awakeAlpha > 0.1 || l.unlocked).length);
+          const topY = this.L.laserTopY;
+          const botY = this.L.laneY[Math.min(2, activeLanes - 1)] + 26;
+
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(lx - 7, topY - 6, 14, 7);
+          ctx.fillStyle = '#64748B';
+          ctx.fillRect(lx - 5, topY - 4, 10, 3);
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(lx - 2, topY, 4, 2);
+
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(lx - 6, botY, 12, 5);
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(lx - 2, botY - 1, 4, 2);
+
+          ctx.fillStyle = this.laserPulse > 0.2 ? 'rgba(56,189,248,0.34)' : 'rgba(2,132,199,0.22)';
+          ctx.fillRect(lx - 3, topY + 2, 6, botY - topY - 2);
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(lx - 1, topY + 2, 2, botY - topY - 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(lx, topY + 2, 1, botY - topY - 2);
+        }
+
+        // --- Three LARGE Lane-Aligned Rotating Saw Blades (NO '0 B' label) ---
+        drawThreeSawBlades(ctx) {
+          const sx = this.L.sawX;
+          const r = this.L.sawR;
+          const y0 = this.L.laneY[0];
+          const y2 = this.L.laneY[2];
+
+          // Heavy industrial steel vertical mounting spine behind all 3 large blades
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(sx - r - 6, y0 - r + 4, 16, (y2 - y0) + r * 2 - 8);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(sx - r - 4, y0 - r + 6, 4, (y2 - y0) + r * 2 - 12);
+          ctx.fillStyle = '#94A3B8';
+          for (let ry = y0 - 12; ry <= y2 + 12; ry += 18) {
+            ctx.fillRect(sx - r - 3, ry, 2, 2);
+          }
+
+          for (let i = 0; i < 3; i++) {
+            const cy = this.L.laneY[i];
+            const dir = i % 2 === 0 ? 1 : -1;
+            const jitterX = (this.sawShake[i] > 0 && !this.reducedMotion)
+              ? Math.round((Math.random() - 0.5) * 4 * this.sawShake[i])
+              : 0;
+            const jitterY = (this.sawShake[i] > 0 && !this.reducedMotion)
+              ? Math.round((Math.random() - 0.5) * 3 * this.sawShake[i])
+              : 0;
+            this.drawSingleSawBlade(
+              ctx,
+              sx + jitterX,
+              cy + jitterY,
+              r,
+              this.sawAngle * dir + i * 0.5,
+              this.sawHeat[i],
+              this.sawFlash[i]
+            );
+          }
+        }
+
+        drawSingleSawBlade(ctx, cx, cy, r, angle, heat, flash) {
+          const teeth = 14;
+
+          for (let i = 0; i < teeth; i++) {
+            const a = angle + (i * Math.PI * 2) / teeth;
+            const tx = Math.round(cx + Math.cos(a) * (r + 2));
+            const ty = Math.round(cy + Math.sin(a) * (r + 2));
+            const mx = Math.round(cx + Math.cos(a - 0.14) * (r - 2));
+            const my = Math.round(cy + Math.sin(a - 0.14) * (r - 2));
+            ctx.fillStyle = flash > 0.35 ? '#FFFFFF' : '#E2E8F0';
+            ctx.fillRect(tx - 2, ty - 2, 5, 5);
+            ctx.fillStyle = heat > 0.4 ? '#FCA5A5' : '#94A3B8';
+            ctx.fillRect(mx - 2, my - 2, 4, 4);
+          }
+
+          const rIn = r - 3;
+          for (let dy = -rIn; dy <= rIn; dy += 2) {
+            for (let dx = -rIn; dx <= rIn; dx += 2) {
+              const d2 = dx * dx + dy * dy;
+              if (d2 <= rIn * rIn) {
+                if (d2 > (rIn - 3) * (rIn - 3)) {
+                  ctx.fillStyle = flash > 0.35 ? '#FDE047' : '#CBD5E1';
+                } else if (d2 > (rIn - 10) * (rIn - 10)) {
+                  ctx.fillStyle = (dx + dy < 0) ? '#94A3B8' : '#64748B';
+                } else {
+                  ctx.fillStyle = '#334155';
+                }
+                ctx.fillRect(cx + dx, cy + dy, 2, 2);
+              }
+            }
+          }
+
+          for (let b = 0; b < 4; b++) {
+            const ba = angle + (b * Math.PI) / 2;
+            const bx = Math.round(cx + Math.cos(ba) * (r * 0.48));
+            const by = Math.round(cy + Math.sin(ba) * (r * 0.48));
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(bx - 1, by - 1, 3, 3);
+            ctx.fillStyle = '#CBD5E1';
+            ctx.fillRect(bx - 1, by - 1, 1, 1);
+          }
+
+          ctx.fillStyle = '#7F1D1D';
+          ctx.fillRect(cx - 6, cy - 6, 12, 12);
+          ctx.fillStyle = heat > 0.15 ? '#FF4D4D' : '#EF4444';
+          ctx.fillRect(cx - 4, cy - 4, 8, 8);
+          ctx.fillStyle = '#FCA5A5';
+          ctx.fillRect(cx - 2, cy - 2, 3, 3);
+
+          if (flash > 0.15) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(cx + r - 1, cy - 5, 4, 10);
+            ctx.fillStyle = '#FDE047';
+            ctx.fillRect(cx + r - 3, cy - 8, 3, 16);
+          }
+        }
+
+        // --- Industrial Pixel Pneumatic Piston ---
+        drawPiston(ctx) {
+          const px = this.L.pistonX;
+          const py = this.L.pistonTopY;
+          const off = Math.round(this.pistonOffset);
+
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(px - 18, py, 36, 22);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(px - 16, py + 2, 32, 18);
+          ctx.fillStyle = '#64748B';
+          ctx.fillRect(px - 14, py + 2, 28, 3);
+
+          ctx.fillStyle = '#CBD5E1';
+          ctx.fillRect(px - 14, py + 4, 2, 2);
+          ctx.fillRect(px + 12, py + 4, 2, 2);
+          ctx.fillRect(px - 14, py + 16, 2, 2);
+          ctx.fillRect(px + 12, py + 16, 2, 2);
+
+          ctx.fillStyle = this.pistonState !== 'idle' ? '#4ADE80' : '#0EA5E9';
+          ctx.fillRect(px - 6, py + 9, 12, 4);
+
+          const shaftLen = 10 + off;
+          ctx.fillStyle = '#94A3B8';
+          ctx.fillRect(px - 5, py + 22, 10, shaftLen);
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(px - 3, py + 22, 3, shaftLen);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(px + 2, py + 22, 3, shaftLen);
+
+          const padY = py + 22 + shaftLen;
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(px - 15, padY, 30, 6);
+          ctx.fillStyle = '#15803D';
+          ctx.fillRect(px - 13, padY + 1, 26, 4);
+          ctx.fillStyle = this.pistonState === 'hold' ? '#86EFAC' : '#22C55E';
+          ctx.fillRect(px - 12, padY + 4, 24, 3);
+        }
+
+        // --- Detailed Steel Conveyor Belt with Scrolling Pixel Chevrons & End Rollers ---
+        drawConveyorBelt(ctx, x1, x2, y, dir, scroll, progress, chevronColor) {
+          const fullW = x2 - x1;
+          const curW = Math.max(16, Math.round(fullW * progress));
+          const sx = dir === 1 ? x1 : x2 - curW;
+          const ex = sx + curW;
+          const h = 14;
+
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(sx, y, curW, h);
+          ctx.fillStyle = '#0F172A';
+          ctx.fillRect(sx + 2, y + 2, curW - 4, h - 4);
+          ctx.fillStyle = '#64748B';
+          ctx.fillRect(sx, y, curW, 2);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(sx, y + h - 2, curW, 2);
+
+          const step = 12;
+          const offset = Math.floor(scroll) % step;
+          ctx.fillStyle = chevronColor;
+          for (let cx = sx + 8; cx < ex - 10; cx += step) {
+            const px = dir === 1 ? cx + offset : cx - offset;
+            if (px < sx + 7 || px > ex - 9) continue;
+            if (dir === 1) {
+              ctx.fillRect(px, y + 4, 2, 2);
+              ctx.fillRect(px + 2, y + 6, 2, 2);
+              ctx.fillRect(px, y + 8, 2, 2);
+            } else {
+              ctx.fillRect(px + 2, y + 4, 2, 2);
+              ctx.fillRect(px, y + 6, 2, 2);
+              ctx.fillRect(px + 2, y + 8, 2, 2);
+            }
+          }
+
+          [sx + 2, ex - 2].forEach((rx) => {
+            ctx.fillStyle = '#64748B';
+            ctx.fillRect(rx - 5, y + 2, 10, 10);
+            ctx.fillStyle = '#CBD5E1';
+            ctx.fillRect(rx - 3, y + 4, 6, 6);
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(rx - 1, y + 6, 2, 2);
+          });
+        }
+
+        // --- Bottom Safe Crisp Form Brackets (ZERO Card Box, ZERO Clipping, ZERO $) ---
+        drawStructuredForm(ctx) {
+          const fx = this.L.formX;
+          const fy = this.L.formY;
+          const fw = this.L.formW;
+
+          const form = this.forms.get(this.displayCallId);
+          const labels = form ? form.labels : ['CONSENT', 'MEDICATION', 'SLOT'];
+          const values = form ? form.values : ['', '', ''];
+          const filled = form ? form.filledCount : 0;
+          const isAmber = form && form.confidence < 90 && filled >= 2;
+          const pct = filled === 0 ? 0 : (filled === 3 ? (form ? form.confidence : 100) : filled * 33);
+
+          const orgMeta = form ? ORG_META[form.laneIdx] : ORG_META[0];
+          const orgName = this.lang === 'EN' ? orgMeta.tagEN : orgMeta.tagDE;
+
+          drawPixelText(ctx, orgName, fx, fy + 1, orgMeta.accent, 1, 'left', 'top');
+
+          for (let p = 0; p < 3; p++) {
+            ctx.fillStyle = this.lanes[p].unlocked ? ORG_META[p].accent : '#1E293B';
+            ctx.fillRect(fx + 56 + p * 7, fy + 3, 4, 4);
+          }
+
+          const pctColor = isAmber ? '#F59E0B' : (pct >= 100 ? '#4ADE80' : '#94A3B8');
+          const pctLabel = pct >= 100 ? '100% VERIFIED' : (isAmber ? '74% CHECK' : `${pct}%`);
+          drawPixelText(ctx, pctLabel, fx + fw, fy + 1, pctColor, 1, 'right', 'top');
+
+          ctx.fillStyle = this.formFlash > 0.2 ? '#4ADE80' : '#1E293B';
+          ctx.fillRect(fx, fy + 13, fw, 1);
+
+          for (let r = 0; r < 3; r++) {
+            const ry = fy + 21 + r * 20;
+            const hasVal = Boolean(values[r]);
+            const rowAmber = hasVal && isAmber && r === 1;
+
+            const lblColor = hasVal ? (rowAmber ? '#F59E0B' : '#38BDF8') : '#475569';
+            drawPixelText(ctx, `[${labels[r]}]`, fx, ry, lblColor, 1, 'left', 'top');
+
+            if (hasVal) {
+              const valColor = rowAmber ? '#FBBF24' : '#4ADE80';
+              drawPixelText(ctx, values[r], fx + fw, ry, valColor, 1, 'right', 'top');
+            } else {
+              drawPixelText(ctx, '···', fx + fw, ry, '#334155', 1, 'right', 'top');
+            }
+          }
+        }
+
+        // --- Bottom-Left Pixel Human Reviewer at Glowing Desk/Console ---
+        drawHumanReviewer(ctx) {
+          const hx = this.L.humanX;
+          const hy = this.L.humanY;
+          ctx.globalAlpha = this.reveal.human;
+
+          // Chair back
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(hx + 4, hy + 26, 10, 32);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(hx + 6, hy + 28, 6, 26);
+
+          // Seated Pixel Human Reviewer
+          ctx.fillStyle = '#78350F';
+          ctx.fillRect(hx + 16, hy + 10, 14, 6);
+          ctx.fillRect(hx + 14, hy + 14, 4, 8);
+          ctx.fillStyle = '#FDBA74';
+          ctx.fillRect(hx + 18, hy + 16, 12, 12);
+          ctx.fillStyle = '#0F172A';
+          ctx.fillRect(hx + 26, hy + 20, 2, 2);
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(hx + 18, hy + 18, 4, 6);
+          ctx.fillRect(hx + 20, hy + 23, 6, 2);
+          ctx.fillStyle = '#0284C7';
+          ctx.fillRect(hx + 14, hy + 28, 18, 22);
+          ctx.fillStyle = '#E0F2FE';
+          ctx.fillRect(hx + 22, hy + 28, 6, 6);
+
+          if (this.humanArm === 1) {
+            ctx.fillStyle = '#0284C7';
+            ctx.fillRect(hx + 28, hy + 30, 14, 6);
+            ctx.fillStyle = '#FDBA74';
+            ctx.fillRect(hx + 42, hy + 30, 6, 6);
+            ctx.fillStyle = '#22C55E';
+            ctx.fillRect(hx + 44, hy + 34, 8, 6);
+            ctx.fillStyle = '#86EFAC';
+            ctx.fillRect(hx + 44, hy + 39, 8, 2);
+          } else {
+            const typeBob = !this.reducedMotion && Math.sin(this.time * 16) > 0 ? 1 : 0;
+            ctx.fillStyle = '#0284C7';
+            ctx.fillRect(hx + 26, hy + 36, 14, 6);
+            ctx.fillStyle = '#FDBA74';
+            ctx.fillRect(hx + 40, hy + 38 + typeBob, 6, 4);
+          }
+
+          // Glowing Pixel Desk & Console
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(hx + 34, hy + 44, 72, 6);
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(hx + 38, hy + 50, 8, 20);
+          ctx.fillRect(hx + 94, hy + 50, 8, 20);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(hx + 48, hy + 42, 16, 2);
+
+          // Glowing Monitor on Desk
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(hx + 68, hy + 16, 30, 22);
+          ctx.fillStyle = '#64748B';
+          ctx.fillRect(hx + 80, hy + 38, 6, 6);
+          ctx.fillStyle = '#071222';
+          ctx.fillRect(hx + 71, hy + 19, 24, 16);
+
+          const screenCol = this.humanScreenMode === 'amber'
+            ? '#F59E0B'
+            : (this.humanScreenMode === 'ok' ? '#4ADE80' : '#38BDF8');
+          ctx.fillStyle = screenCol;
+          ctx.fillRect(hx + 74, hy + 22, 14, 2);
+          ctx.fillRect(hx + 74, hy + 26, 18, 2);
+          ctx.fillRect(hx + 74, hy + 30, 10, 2);
+
+          if (this.humanScreenMode === 'ok') {
+            ctx.fillStyle = '#86EFAC';
+            ctx.fillRect(hx + 88, hy + 28, 2, 4);
+            ctx.fillRect(hx + 90, hy + 26, 2, 4);
+            ctx.fillRect(hx + 92, hy + 24, 2, 2);
+          }
+
+          ctx.globalAlpha = 1;
+        }
+
+        // --- Chunky Glowing Pixel Verified Folder / Packet ---
+        drawPacket(ctx, pkt) {
+          const x = Math.round(pkt.x);
+          const y = Math.round(pkt.y);
+          const isAmber = pkt.confidence < 90;
+
+          const border = pkt.flashTimer > 0.2
+            ? '#FFFFFF'
+            : (isAmber ? '#F59E0B' : '#22C55E');
+          const fill = isAmber ? '#291904' : '#062814';
+          const tab = isAmber ? '#FBBF24' : '#4ADE80';
+          const textCol = isAmber ? '#FDE047' : '#86EFAC';
+
+          ctx.fillStyle = tab;
+          ctx.fillRect(x + 2, y, 14, 4);
+          fillPixelRoundRect(ctx, x, y + 3, 38, 21, fill, border, 2);
+
+          if (pkt.state === 'approved') {
+            ctx.fillStyle = '#4ADE80';
+            ctx.fillRect(x + 30, y + 6, 2, 2);
+            ctx.fillRect(x + 32, y + 4, 2, 2);
+          }
+
+          drawPixelText(ctx, `${pkt.confidence}%`, x + 19, y + 14, textCol, 1, 'center', 'middle');
+
+          if (isAmber && pkt.state === 'reviewing') {
+            drawPixelText(ctx, 'VERIFY', x + 19, y - 9, '#FBBF24', 1, 'center', 'middle');
+          }
+        }
+
+        // --- Pure Gravity Dropping Keyword Tokens (NO pulling tether line) ---
+        drawDroppingTokens(ctx) {
+          for (let i = 0; i < this.droppingTokens.length; i++) {
+            const t = this.droppingTokens[i];
+            const cx = Math.round(t.x);
+            const cy = Math.round(t.y);
+            const shortVal = t.val.slice(0, 8);
+            const tw = Math.max(34, measurePixelText(shortVal, 1) + 10);
+
+            fillPixelRoundRect(
+              ctx, cx - tw / 2, cy - 7, tw, 14,
+              '#050B14', t.noisy ? '#F59E0B' : '#22C55E', 1
+            );
+            drawPixelText(
+              ctx, shortVal, cx, cy,
+              t.noisy ? '#FDE047' : '#86EFAC', 1, 'center', 'middle'
+            );
+          }
+        }
+
+        // --- Extracted Tokens Riding Belt #1 (LTR) ---
+        drawBelt1Tokens(ctx) {
+          for (let i = 0; i < this.belt1Tokens.length; i++) {
+            const tok = this.belt1Tokens[i];
+            const x = Math.round(tok.x);
+            const y = Math.round(tok.y);
+            const label = tok.val.length > 9 ? tok.val.slice(0, 9) : tok.val;
+            const tw = Math.max(32, measurePixelText(label, 1) + 10);
+
+            fillPixelRoundRect(
+              ctx, x - tw / 2, y - 4, tw, 14,
+              '#07140D', tok.noisy ? '#F59E0B' : '#22C55E', 1
+            );
+            drawPixelText(
+              ctx, label, x, y + 3,
+              tok.noisy ? '#FDE047' : '#4ADE80', 1, 'center', 'middle'
+            );
+          }
+        }
+
+        // --- Razor-Sharp Centered Spoken Words (Left of Laser Only) ---
+        drawFloatingWords(ctx) {
+          for (let i = 0; i < this.floatingWords.length; i++) {
+            const w = this.floatingWords[i];
+            const isKey = w.keyIdx >= 0;
+            const tw = measurePixelText(w.text, 1);
+            const pw = tw + 10;
+            const ph = 15;
+            const px = Math.round(w.x - pw / 2);
+            const py = Math.round(w.y - ph / 2);
+
+            const border = isKey
+              ? (w.noisy ? '#F59E0B' : '#22C55E')
+              : '#334155';
+            fillPixelRoundRect(ctx, px, py, pw, ph, '#050810', border, 1);
+
+            const textCol = isKey
+              ? (w.noisy ? '#FDE047' : '#86EFAC')
+              : '#F8FAFC';
+            drawPixelText(ctx, w.text, Math.round(w.x), Math.round(w.y), textCol, 1, 'center', 'middle');
+          }
+        }
+
+        // --- Floating Verification % & APPROVED Popups ---
+        drawPopups(ctx) {
+          for (let i = 0; i < this.popups.length; i++) {
+            const p = this.popups[i];
+            ctx.globalAlpha = Math.min(1, p.life / (p.maxLife * 0.45));
+            const tw = measurePixelText(p.text, 1);
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(Math.round(p.x - tw / 2 - 4), Math.round(p.y - 6), tw + 8, 13);
+            drawPixelText(ctx, p.text, p.x, p.y, p.color, 1, 'center', 'middle');
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        // --- Minimal Fleeting Whispers (Zero Permanent HUD Box) ---
+        drawWhispers(ctx) {
+          if (this.whisperTimer > 0) {
+            ctx.globalAlpha = Math.min(1, this.whisperTimer);
+            drawPixelText(ctx, this.whisperText, this.W - 10, this.H - 6, '#94A3B8', 1, 'right', 'bottom');
+            ctx.globalAlpha = 1;
+          } else if (this.introHintTimer > 0 && !this.sound.unlocked) {
+            ctx.globalAlpha = Math.min(0.55, this.introHintTimer * 0.25);
+            drawPixelText(ctx, 'CLICK: AUDIO · M: MUTE · L: EN/DE', this.W - 10, this.H - 6, '#64748B', 1, 'right', 'bottom');
+            ctx.globalAlpha = 1;
+          }
+        }
+      }
+
+      // =========================================================================
+      // 8. BOOTSTRAP & BOUNDED DELTA-TIME ANIMATION LOOP (ON WINDOW LOAD)
+      // =========================================================================
+      window.onload = function () {
+        const canvas = document.getElementById('factory');
+        if (!canvas) return;
+
+        const factory = new VoiceRefineryFactory(canvas);
+
+        window.addEventListener('resize', () => factory.resize(), { passive: true });
+        canvas.addEventListener('pointerdown', (e) => factory.handlePointer(e.clientX, e.clientY));
+        window.addEventListener('keydown', (e) => factory.handleKey(e));
+
+        let lastTime = performance.now();
+        function loop(now) {
+          const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+          lastTime = now;
+          try {
+            factory.update(dt);
+            factory.render();
+          } catch (err) {
+            // Protect animation loop from any transient frame error
+          }
+          requestAnimationFrame(loop);
+        }
+
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>
